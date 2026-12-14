@@ -31,6 +31,8 @@ import java.util.zip.GZIPOutputStream;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.cache.Cache;
 import org.springframework.cache.concurrent.ConcurrentMapCache;
@@ -167,6 +169,51 @@ public class EncodedResourceResolverTests {
 		Resource resolved = this.resolver.resolveResource(null, file, this.locations).block(TIMEOUT);
 
 		assertThat(resolved.getDescription()).isEqualTo(getResource(file).getDescription());
+		assertThat(resolved.getFilename()).isEqualTo(getResource(file).getFilename());
+	}
+
+	@ParameterizedTest  // gh-CVE-2026-22741
+	@ValueSource(strings = {"x-gzip", "nogzip", "gzipped", "deflate;x=gzip", "identity, gzip-stream"})
+	public void resolveWithContentCodingSubstringOnly(String acceptEncoding) {
+		String file = "js/foo.js";
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("/js/foo.js").header("Accept-Encoding", acceptEncoding));
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		// The header merely contains "gzip" as a substring, it is not an accepted coding
+		assertThat(resolved).isNotInstanceOf(HttpResource.class);
+		assertThat(resolved.getDescription()).isEqualTo(getResource(file).getDescription());
+	}
+
+	@Test  // gh-CVE-2026-22741
+	public void cacheNotPoisonedByContentCodingSubstring() {
+		String file = "js/foo.js";
+
+		// 1. An attacker sends a header that is not an accepted coding but contains "gzip".
+		// The caching resolver derives no coding from it, so the plain cache key is used.
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("/js/foo.js").header("Accept-Encoding", "x-gzip"));
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+		assertThat(resolved).isNotInstanceOf(HttpResource.class);
+		assertThat(resolved.getDescription()).isEqualTo(getResource(file).getDescription());
+
+		// 2. A client that does not accept any encoding must not be served the cached .gz variant.
+		exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/js/foo.js"));
+		Resource cached = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+		assertThat(cached).isNotInstanceOf(HttpResource.class);
+		assertThat(cached.getDescription()).isEqualTo(getResource(file).getDescription());
+	}
+
+	@ParameterizedTest  // gh-CVE-2026-22741
+	@ValueSource(strings = {"gzip", "GZIP", " gzip ", "gzip;q=1.0", "deflate, gzip ; q=0.9", "gzip , br"})
+	public void resolveWithAcceptedContentCodingToken(String acceptEncoding) {
+		String file = "js/foo.js";
+		MockServerWebExchange exchange = MockServerWebExchange.from(
+				MockServerHttpRequest.get("/js/foo.js").header("Accept-Encoding", acceptEncoding));
+		Resource resolved = this.resolver.resolveResource(exchange, file, this.locations).block(TIMEOUT);
+
+		assertThat(resolved).isInstanceOf(HttpResource.class);
+		assertThat(resolved.getDescription()).isEqualTo(getResource(file + ".gz").getDescription());
 		assertThat(resolved.getFilename()).isEqualTo(getResource(file).getFilename());
 	}
 
