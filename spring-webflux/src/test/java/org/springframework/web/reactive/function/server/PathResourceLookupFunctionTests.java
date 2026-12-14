@@ -36,6 +36,9 @@ import org.springframework.core.io.Resource;
 import org.springframework.http.HttpMethod;
 import org.springframework.mock.http.server.reactive.test.MockServerHttpRequest;
 import org.springframework.mock.web.test.server.MockServerWebExchange;
+import org.springframework.util.StringUtils;
+
+import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * @author Arjen Poutsma
@@ -172,6 +175,32 @@ public class PathResourceLookupFunctionTests {
 		expectEmpty(function, "/resources/%6Deta-inf/MANIFEST.MF");
 	}
 
+	@Test  // CVE-2024-38816
+	public void rejectsBackslashPathTraversal(@TempDir Path temporaryFolder) throws Exception {
+		Files.write(temporaryFolder.resolve("secret.txt"), "secret".getBytes(StandardCharsets.UTF_8));
+		Path locationFolder = Files.createDirectory(temporaryFolder.resolve("public"));
+		Files.write(locationFolder.resolve("response.txt"), "public".getBytes(StandardCharsets.UTF_8));
+
+		Resource location = new BackslashSeparatorFileSystemResource(locationFolder.toString() + "/");
+
+		// "\\..\": StringUtils#cleanPath cancels the ".." against the empty path
+		// segment, while the file system does not, escaping the location
+		assertThat(location.createRelative("\\\\..\\secret.txt").exists()).isTrue();
+
+		PathResourceLookupFunction function = new PathResourceLookupFunction("/resources/**", location);
+
+		// A legitimate resource under the location is still served
+		StepVerifier.create(function.apply(request("/resources/response.txt")))
+				.expectNextCount(1)
+				.expectComplete()
+				.verify();
+
+		// Encoded backslash traversal
+		expectEmpty(function, "/resources/%5C%5C..%5Csecret.txt");
+		expectEmpty(function, "/resources/%5C%5C%2E%2E%5Csecret.txt");
+		expectEmpty(function, "/resources/%2F%5C..%5Csecret.txt");
+	}
+
 	private void expectEmpty(PathResourceLookupFunction function, String requestUri) {
 		StepVerifier.create(function.apply(request(requestUri)))
 				.expectComplete()
@@ -213,6 +242,24 @@ public class PathResourceLookupFunctionTests {
 				})
 				.expectComplete()
 				.verify();
+	}
+
+
+	/**
+	 * {@link FileSystemResource} that resolves backslashes in relative paths as
+	 * folder separators, as file systems on MS Windows do.
+	 */
+	private static class BackslashSeparatorFileSystemResource extends FileSystemResource {
+
+		BackslashSeparatorFileSystemResource(String path) {
+			super(path);
+		}
+
+		@Override
+		public Resource createRelative(String relativePath) {
+			String pathToUse = StringUtils.replace(relativePath, "\\", "/");
+			return new BackslashSeparatorFileSystemResource(StringUtils.applyRelativePath(getPath(), pathToUse));
+		}
 	}
 
 }
