@@ -24,6 +24,8 @@ import java.util.Set;
 
 import javax.servlet.http.HttpServletRequest;
 
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.lang.Nullable;
 import org.springframework.util.CollectionUtils;
@@ -33,7 +35,6 @@ import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.web.accept.ContentNegotiationManager;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.context.request.ServletWebRequest;
-import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.servlet.mvc.condition.HeadersRequestCondition.HeaderExpression;
 
 /**
@@ -190,7 +191,7 @@ public final class ProducesRequestCondition extends AbstractRequestCondition<Pro
 	@Override
 	@Nullable
 	public ProducesRequestCondition getMatchingCondition(HttpServletRequest request) {
-		if (CorsUtils.isPreFlightRequest(request)) {
+		if (isPreFlightRequest(request)) {
 			return EMPTY_CONDITION;
 		}
 		if (isEmpty()) {
@@ -375,6 +376,17 @@ public final class ProducesRequestCondition extends AbstractRequestCondition<Pro
 			}
 			return true;
 		}
+	}
+
+	/**
+	 * Returns {@code true} if the request is a valid CORS pre-flight one by checking
+	 * {@code OPTIONS} method with {@code Origin} and {@code Access-Control-Request-Method}
+	 * headers presence (backport of the CVE-2020-5397 check in {@code CorsUtils}).
+	 */
+	private static boolean isPreFlightRequest(HttpServletRequest request) {
+		return (HttpMethod.OPTIONS.matches(request.getMethod()) &&
+				request.getHeader(HttpHeaders.ORIGIN) != null &&
+				request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD) != null);
 	}
 
 }

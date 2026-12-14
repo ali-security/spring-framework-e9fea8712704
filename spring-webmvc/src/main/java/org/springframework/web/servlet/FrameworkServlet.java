@@ -46,6 +46,7 @@ import org.springframework.context.i18n.SimpleLocaleContext;
 import org.springframework.core.GenericTypeResolver;
 import org.springframework.core.annotation.AnnotationAwareOrderComparator;
 import org.springframework.core.env.ConfigurableEnvironment;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
@@ -66,7 +67,6 @@ import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.context.support.ServletRequestHandledEvent;
 import org.springframework.web.context.support.WebApplicationContextUtils;
 import org.springframework.web.context.support.XmlWebApplicationContext;
-import org.springframework.web.cors.CorsUtils;
 import org.springframework.web.util.NestedServletException;
 import org.springframework.web.util.WebUtils;
 
@@ -941,7 +941,7 @@ public abstract class FrameworkServlet extends HttpServletBean implements Applic
 	protected void doOptions(HttpServletRequest request, HttpServletResponse response)
 			throws ServletException, IOException {
 
-		if (this.dispatchOptionsRequest || CorsUtils.isPreFlightRequest(request)) {
+		if (this.dispatchOptionsRequest || isPreFlightRequest(request)) {
 			processRequest(request, response);
 			if (response.containsHeader("Allow")) {
 				// Proper OPTIONS response coming from a handler - we're done.
@@ -1214,6 +1214,17 @@ public abstract class FrameworkServlet extends HttpServletBean implements Applic
 				resetContextHolders(request, null, null);
 			}
 		}
+	}
+
+	/**
+	 * Returns {@code true} if the request is a valid CORS pre-flight one by checking
+	 * {@code OPTIONS} method with {@code Origin} and {@code Access-Control-Request-Method}
+	 * headers presence (backport of the CVE-2020-5397 check in {@code CorsUtils}).
+	 */
+	private static boolean isPreFlightRequest(HttpServletRequest request) {
+		return (HttpMethod.OPTIONS.matches(request.getMethod()) &&
+				request.getHeader(HttpHeaders.ORIGIN) != null &&
+				request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD) != null);
 	}
 
 }

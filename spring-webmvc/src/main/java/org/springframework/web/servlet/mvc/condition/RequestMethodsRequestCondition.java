@@ -31,7 +31,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.RequestMethod;
-import org.springframework.web.cors.CorsUtils;
 
 /**
  * A logical disjunction (' || ') request condition that matches a request
@@ -111,7 +110,7 @@ public final class RequestMethodsRequestCondition extends AbstractRequestConditi
 	@Override
 	@Nullable
 	public RequestMethodsRequestCondition getMatchingCondition(HttpServletRequest request) {
-		if (CorsUtils.isPreFlightRequest(request)) {
+		if (isPreFlightRequest(request)) {
 			return matchPreFlight(request);
 		}
 
@@ -184,6 +183,17 @@ public final class RequestMethodsRequestCondition extends AbstractRequestConditi
 			}
 		}
 		return 0;
+	}
+
+	/**
+	 * Returns {@code true} if the request is a valid CORS pre-flight one by checking
+	 * {@code OPTIONS} method with {@code Origin} and {@code Access-Control-Request-Method}
+	 * headers presence (backport of the CVE-2020-5397 check in {@code CorsUtils}).
+	 */
+	private static boolean isPreFlightRequest(HttpServletRequest request) {
+		return (HttpMethod.OPTIONS.matches(request.getMethod()) &&
+				request.getHeader(HttpHeaders.ORIGIN) != null &&
+				request.getHeader(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD) != null);
 	}
 
 }
