@@ -224,6 +224,25 @@ public class ResponseBodyEmitterReturnValueHandlerTests {
 	}
 
 	@Test
+	public void sseEmitterWithMultiLineStringData() throws Exception {
+		MethodParameter type = on(TestController.class).resolveReturnType(SseEmitter.class);
+		SseEmitter emitter = new SseEmitter();
+		this.handler.handleReturnValue(emitter, type, this.mavContainer, this.webRequest);
+
+		emitter.send(SseEmitter.event().comment("a\rb\r\nc").data("foo\nevent:evil\rid:666\r\n\r\ndata:bar"));
+
+		assertThat(this.response.getContentAsString()).isEqualTo((":a\n" +
+						":b\n" +
+						":c\n" +
+						"data:foo\n" +
+						"data:event:evil\n" +
+						"data:id:666\n" +
+						"data:\n" +
+						"data:data:bar\n" +
+						"\n"));
+	}
+
+	@Test
 	public void responseBodyFlux() throws Exception {
 
 		this.request.addHeader("Accept", "text/event-stream");
